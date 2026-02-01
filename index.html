@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PrimeOne Parking Kiosk Prototype</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        /* --- CSS STYLES --- */
+        :root {
+            --primary: #00c853;    /* สีเขียวแบบ One Bangkok */
+            --secondary: #004e92;  /* สีน้ำเงินเข้ม */
+            --bg-grad: linear-gradient(135deg, #004e92 0%, #000428 100%);
+        }
+
+        body { margin: 0; font-family: 'Prompt', sans-serif; background: #333; overflow: hidden; }
+
+        /* กรอบหน้าจอ Kiosk (จำลองหน้าจอแนวตั้ง) */
+        #app-container {
+            width: 100vw; height: 100vh;
+            background: var(--bg-grad);
+            position: relative;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+        }
+
+        /* ส่วนหัว */
+        .header {
+            position: absolute; top: 0; left: 0; width: 100%;
+            padding: 20px; text-align: center; color: white;
+            background: rgba(0,0,0,0.3); z-index: 10;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .header h1 { margin: 0; font-size: 24px; font-weight: 600; text-transform: uppercase; letter-spacing: 2px; }
+        .clock { font-size: 18px; margin-right: 40px; }
+
+        /* หน้าจอต่างๆ (Screens) */
+        .screen {
+            display: none; /* ซ่อนทุกหน้าก่อน */
+            width: 100%; height: 100%;
+            flex-direction: column; align-items: center; justify-content: center;
+            animation: fadeIn 0.5s;
+        }
+        .screen.active { display: flex; } /* แสดงหน้าที่ active */
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- SCREEN 1: HOME --- */
+        .search-container {
+            background: rgba(255,255,255,0.1); backdrop-filter: blur(10px);
+            padding: 40px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2);
+            text-align: center; color: white; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        .input-plate {
+            background: rgba(255,255,255,0.9); border: none;
+            padding: 15px 30px; font-size: 28px; border-radius: 50px;
+            width: 250px; text-align: center; font-family: 'Prompt'; font-weight: bold;
+            color: #333; margin: 20px 0; outline: none; box-shadow: inset 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .btn-main {
+            background: var(--primary); color: white; border: none;
+            padding: 15px 50px; font-size: 20px; border-radius: 50px;
+            cursor: pointer; font-family: 'Prompt'; font-weight: 600;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 10px 20px rgba(0,200,83,0.3);
+        }
+        .btn-main:hover { transform: scale(1.05); box-shadow: 0 15px 30px rgba(0,200,83,0.5); }
+        
+        .qr-demo {
+            margin-top: 40px; padding: 20px; border: 2px dashed rgba(255,255,255,0.3); border-radius: 10px;
+            cursor: pointer; transition: 0.3s;
+        }
+        .qr-demo:hover { background: rgba(255,255,255,0.1); border-color: var(--primary); }
+
+        /* --- SCREEN 2: RESULT --- */
+        .result-card {
+            background: white; width: 500px; padding: 40px; border-radius: 30px;
+            text-align: center; box-shadow: 0 30px 60px rgba(0,0,0,0.5); position: relative;
+        }
+        .car-plate-display {
+            display: inline-block; background: #f0f0f0; border: 4px solid #333;
+            padding: 10px 40px; font-size: 48px; font-weight: bold; border-radius: 15px;
+            margin: 20px 0; color: #333;
+        }
+        .info-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px;
+        }
+        .info-item { background: #f9f9f9; padding: 15px; border-radius: 15px; }
+        .info-label { font-size: 14px; color: #888; }
+        .info-value { font-size: 24px; font-weight: bold; color: var(--secondary); }
+        .slot-highlight { color: #d32f2f; } /* สีแดงสำหรับช่องจอด */
+
+        .action-buttons { display: flex; gap: 15px; justify-content: center; }
+        .btn-outline {
+            background: transparent; border: 2px solid #333; color: #333;
+            padding: 12px 30px; border-radius: 50px; font-size: 18px; cursor: pointer; font-weight: 600;
+        }
+
+        /* --- SCREEN 3: MAP --- */
+        #map-container { width: 100%; height: 100%; position: relative; }
+        #map-view { width: 100%; height: 100%; background: #222; } /* Placeholder for Leaflet */
+        
+        .map-controls {
+            position: absolute; bottom: 40px; right: 40px; z-index: 1000;
+            display: flex; flex-direction: column; gap: 15px;
+        }
+        .map-btn {
+            background: rgba(0,0,0,0.8); color: white; border: 2px solid var(--primary);
+            padding: 20px; border-radius: 20px; cursor: pointer; text-align: center;
+            backdrop-filter: blur(5px); transition: 0.3s;
+        }
+        .map-btn:hover { background: var(--primary); color: white; }
+        .back-btn {
+            position: absolute; top: 30px; left: 30px; z-index: 1000;
+            background: white; padding: 10px 20px; border-radius: 50px; border: none;
+            font-weight: bold; cursor: pointer; box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        /* --- MODALS (Popup) --- */
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 2000;
+            align-items: center; justify-content: center; backdrop-filter: blur(5px);
+        }
+        .modal-content {
+            background: white; padding: 40px; border-radius: 20px; text-align: center;
+            width: 450px; position: relative; animation: popIn 0.3s;
+        }
+        @keyframes popIn { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+        .price-large { font-size: 60px; color: var(--secondary); font-weight: bold; margin: 10px 0; }
+        .live-video-box {
+            width: 100%; height: 300px; background: #000; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center; color: #aaa;
+            border: 2px solid white; overflow: hidden;
+        }
+        .live-video-img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* Utility */
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        
+        <div class="header">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <div style="width:40px; height:40px; background:var(--primary); border-radius:50%;"></div>
+                <h1>PRIMEONE PARKING</h1>
+            </div>
+            <div class="clock" id="clock">10:00</div>
+        </div>
+
+        <div id="screen-home" class="screen active">
+            <div class="search-container">
+                <h2 style="margin-bottom:10px;">ค้นหารถของคุณ</h2>
+                <p style="opacity:0.8;">Find My Car</p>
+                
+                <input type="text" id="inp-plate" class="input-plate" placeholder="ทะเบียนรถ..." value="ธก 432">
+                <br>
+                <button class="btn-main" onclick="demoSearch()">🔍 ค้นหา</button>
+
+                <div class="qr-demo" onclick="demoSearch()">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=Demo" style="opacity:0.7;">
+                    <p style="margin:10px 0 0; font-size:14px;">หรือ สแกนบัตรจอดรถ<br>(Tap to Simulate Scan)</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="screen-result" class="screen">
+            <div class="result-card">
+                <h3 style="color:#888; margin:0;">พบรถของคุณ!</h3>
+                <div class="car-plate-display">ธก 432</div>
+                
+                <div class="info-grid">
+                    <div class="info-item">
+                        <div class="info-label">ชั้น (Floor)</div>
+                        <div class="info-value">B2</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-label">โซน (Zone)</div>
+                        <div class="info-value">Blue</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-label">เวลาเข้า (Entry)</div>
+                        <div class="info-value">10:00</div>
+                    </div>
+                    <div class="info-item" style="border: 2px solid #ffcdd2; background:#ffebee;">
+                        <div class="info-label">ช่องจอด (Slot)</div>
+                        <div class="info-value slot-highlight">P01</div>
+                    </div>
+                </div>
+
+                <div class="action-buttons">
+                    <button class="btn-main" onclick="goToMap()">📍 นำทางไปที่รถ</button>
+                    <button class="btn-outline" onclick="showPayment()">฿ ชำระเงิน</button>
+                </div>
+                
+                <div style="margin-top:20px; cursor:pointer; color:#888; text-decoration:underline;" onclick="goHome()">ยกเลิก / กลับหน้าแรก</div>
+            </div>
+        </div>
+
+        <div id="screen-map" class="screen">
+            <button class="back-btn" onclick="goBackResult()">⬅ ย้อนกลับ</button>
+            
+            <div id="map-container">
+                <div id="map-view"></div> <div id="map-placeholder" style="display:flex; width:100%; height:100%; align-items:center; justify-content:center; color:white; flex-direction:column;">
+                    <h2 style="color:var(--primary);">[ MAP AREA ]</h2>
+                    <p>แผนที่ Indoor Navigation จะแสดงตรงนี้</p>
+                </div>
+            </div>
+
+            <div class="map-controls">
+                <div class="map-btn" onclick="showLiveCam()">
+                    <div style="font-size:24px;">📷</div>
+                    <div>ดูภาพสด<br>(Live View)</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div id="modal-pay" class="modal-overlay">
+        <div class="modal-content">
+            <h2 style="margin:0;">สรุปค่าบริการ</h2>
+            <p style="color:#888;">เวลาจอด: 2 ชั่วโมง 30 นาที</p>
+            <hr style="border:0; border-top:1px solid #eee; margin:20px 0;">
+            <div class="price-large">40 ฿</div>
+            <p style="font-size:14px; color:#666;">(ฟรี 1 ชม. แรก / ต่อไป ชม.ละ 20 บาท)</p>
+            
+            <button class="btn-main" style="width:100%; margin-top:20px;" onclick="closeModal('modal-pay'); alert('จำลองการจ่ายเงินสำเร็จ!')">💳 สแกนจ่ายเงิน</button>
+            <br><br>
+            <u style="cursor:pointer; color:#888;" onclick="closeModal('modal-pay')">ปิดหน้าต่าง</u>
+        </div>
+    </div>
+
+    <div id="modal-cam" class="modal-overlay">
+        <div class="modal-content" style="width:600px; background:black; color:white; border:2px solid white;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h3>🔴 LIVE: ช่องจอด P01</h3>
+                <div onclick="closeModal('modal-cam')" style="cursor:pointer; font-weight:bold;">X ปิด</div>
+            </div>
+            
+            <div class="live-video-box">
+                <img src="https://media.istockphoto.com/id/1164993172/photo/white-car-parked-in-a-garage.jpg?s=612x612&w=0&k=20&c=6Vb-p_fL_d7C-u-a5vK9Q3yK5y9b-r8_x_z_t_q_j_w=" class="live-video-img">
+                <div style="position:absolute;">[ ภาพจำลองจากกล้อง ]</div>
+            </div>
+            
+            <p style="margin-top:15px; font-size:14px; opacity:0.7;">กล้องกำลังจับภาพรถ Subaru (ธก 432)</p>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // --- Logic การทำงานของ UI ---
+
+        // 1. นาฬิกา
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'});
+        }, 1000);
+
+        // 2. การเปลี่ยนหน้า
+        function switchScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        // Action: ค้นหา
+        function demoSearch() {
+            // ทำ Loading หลอกๆ
+            const btn = document.querySelector('.btn-main');
+            const originalText = btn.innerText;
+            btn.innerText = "⏳ กำลังค้นหา...";
+            
+            setTimeout(() => {
+                btn.innerText = originalText;
+                switchScreen('screen-result');
+            }, 800);
+        }
+
+        function goHome() { switchScreen('screen-home'); }
+        function goBackResult() { switchScreen('screen-result'); }
+
+        // Action: เปิดแผนที่
+        let map = null;
+        function goToMap() {
+            switchScreen('screen-map');
+            
+            // Init Map (ทำครั้งเดียว)
+            setTimeout(() => {
+                document.getElementById('map-placeholder').style.display = 'none'; // ซ่อน placeholder
+                if (!map) {
+                    map = L.map('map-view', { crs: L.CRS.Simple, minZoom: -2 });
+                    
+                    // สมมติว่ามีรูป map.jpg (ถ้าไม่มีจะขึ้นจอดำ)
+                    // ** ใน Code จริง คุณต้องใส่ชื่อไฟล์รูปแผนที่ตรงนี้ **
+                    // var bounds = [[0,0], [600,1000]];
+                    // L.imageOverlay('map.jpg', bounds).addTo(map);
+                    // map.fitBounds(bounds);
+
+                    // วาดกราฟิกจำลองแทนรูป (ถ้ายังไม่มีรูป)
+                    var bounds = [[0,0], [500,800]];
+                    L.rectangle(bounds, {color: "#333", weight: 1, fillOpacity:0}).addTo(map);
+                    map.fitBounds(bounds);
+
+                    // วาดช่องจอด P01 (สีแดง = รถเรา)
+                    L.polygon([[400,100], [400,200], [300,200], [300,100]], {color:'lime', fillColor:'lime', fillOpacity:0.5}).addTo(map)
+                     .bindPopup("รถของคุณ (P01)").openPopup();
+
+                    // วาด Kiosk
+                    L.circleMarker([50, 400], {color:'cyan', radius:10}).addTo(map).bindPopup("คุณอยู่นี่");
+
+                    // เส้นนำทาง
+                    L.polyline([[50,400], [200,400], [200,150], [300,150]], {color:'cyan', weight:4, dashArray:'10,10'}).addTo(map);
+                }
+                map.invalidateSize(); // แก้บั๊กแมพโหลดไม่เต็ม
+            }, 100);
+        }
+
+        // Action: Modal
+        function showPayment() { document.getElementById('modal-pay').style.display = 'flex'; }
+        function showLiveCam() { document.getElementById('modal-cam').style.display = 'flex'; }
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+    </script>
+</body>
+</html>
